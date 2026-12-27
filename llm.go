@@ -42,7 +42,7 @@ type message struct {
 }
 
 // Ask returns the answer, and whether it is complete.
-func (l *liteLLM) Ask(ctx context.Context, system, prompt string) (text string, complete bool, err error) {
+func (l *liteLLM) Ask(ctx context.Context, messages []message) (text string, complete bool, err error) {
 	var result struct {
 		Choices []struct {
 			Message      message `json:"message"`
@@ -51,7 +51,7 @@ func (l *liteLLM) Ask(ctx context.Context, system, prompt string) (text string, 
 	}
 	err = l.call(ctx, "POST", "/v1/chat/completions", map[string]any{
 		"model":      l.model,
-		"messages":   []message{{"system", system}, {"user", prompt}},
+		"messages":   messages,
 		"max_tokens": maxTokens,
 	}, &result)
 	if err != nil {

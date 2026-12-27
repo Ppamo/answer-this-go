@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -97,6 +98,21 @@ My question:
 	}
 }
 
+func TestHistory(t *testing.T) {
+	var sent struct{ Messages []message }
+	server, _ := start(t, func(w http.ResponseWriter, r *http.Request) {
+		json.NewDecoder(r.Body).Decode(&sent)
+		io.WriteString(w, completion("En 1869", "stop"))
+	})
+	status, _ := post(t, server, "application/json", `{"question":"¿Y cuándo?","history":[
+		{"question":"¿Qué es?","answer":"Un volcán"},{"question":"¿Hizo erupción?","answer":"Sí"}]}`)
+	want := []message{{"system", systemPrompt}, {"user", "¿Qué es?"}, {"assistant", "Un volcán"},
+		{"user", "¿Hizo erupción?"}, {"assistant", "Sí"}, {"user", question{Question: "¿Y cuándo?"}.prompt()}}
+	if status != 200 || !slices.Equal(sent.Messages, want) {
+		t.Errorf("got %d, sent %q", status, sent.Messages)
+	}
+}
+
 func TestAnswers(t *testing.T) {
 	for name, test := range map[string]struct {
 		status   int
@@ -147,6 +163,7 @@ func TestWrongRequests(t *testing.T) {
 		"no question":     {"application/json", `{"question":" ","paragraph":"a"}`, 400, "missing_question"},
 		"long question":   {"application/json", ask(question{Question: strings.Repeat("ñ", maxQuestion+1)}), 413, "question_too_long"},
 		"long paragraphs": {"application/json", ask(question{Question: "a", Paragraph: strings.Repeat("ñ", maxContext), Next: "a"}), 413, "too_large"},
+		"long history":    {"application/json", ask(question{Question: "a", History: []exchange{{"a", "a"}, {"a", strings.Repeat("ñ", maxHistory-2)}}}), 413, "history_too_long"},
 		"long body":       {"application/json", strings.Repeat(" ", maxBody+1), 413, "too_large"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -268,7 +285,7 @@ func TestLogsAreDiscreet(t *testing.T) {
 	log.SetOutput(&logs)
 	defer log.SetOutput(os.Stderr)
 	server, _ := start(t, replying(401, `{"error":{"type":"auth_error","message":"SECRET sk-test"}}`))
-	post(t, server, "application/json", `{"question":"SECRET","paragraph":"SECRET"}`)
+	post(t, server, "application/json", `{"question":"SECRET","paragraph":"SECRET","history":[{"question":"SECRET","answer":"SECRET"}]}`)
 	if text := logs.String(); !strings.Contains(text, "auth_error") || strings.Contains(text, "SECRET") || strings.Contains(text, key) {
 		t.Errorf("logged: %s", text)
 	}

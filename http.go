@@ -18,6 +18,7 @@ const (
 	maxBody       = 256 << 10
 	maxQuestion   = 2000   // characters
 	maxContext    = 40_000 // characters, in all the paragraphs
+	maxHistory    = 20_000 // characters, in all the questions and answers before
 	totalDeadline = 2 * time.Minute
 	checkDeadline = 5 * time.Second
 	maxWaiting    = 1
@@ -26,7 +27,7 @@ const (
 
 // llm is a language model. Its errors are *apiError, or that of the context.
 type llm interface {
-	Ask(ctx context.Context, system, prompt string) (text string, complete bool, err error)
+	Ask(ctx context.Context, messages []message) (text string, complete bool, err error)
 	Check(ctx context.Context) error
 }
 
@@ -45,6 +46,7 @@ var (
 	errType        = &apiError{"unsupported_type", "The Content-Type must be application/json", http.StatusUnsupportedMediaType}
 	errLong        = &apiError{"question_too_long", "The question is over the limit of 2000 characters", http.StatusRequestEntityTooLarge}
 	errTooLarge    = &apiError{"too_large", "The text around the question is too long for the model", http.StatusRequestEntityTooLarge}
+	errHistory     = &apiError{"history_too_long", "The questions and answers before are over the limit of 20000 characters", http.StatusRequestEntityTooLarge}
 	errBusy        = &apiError{"busy", "Other questions are being answered. Try again in a moment", http.StatusTooManyRequests}
 	errKey         = &apiError{"llm_unauthorized", "LiteLLM did not accept the key of this server", http.StatusBadGateway}
 	errNoModel     = &apiError{"model_missing", "LiteLLM does not offer the model that this server uses", http.StatusBadGateway}
@@ -140,7 +142,7 @@ func (s *server) answer(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	case <-ctx.Done():
 		return result, ctx.Err()
 	}
-	result.Answer, result.Complete, err = s.llm.Ask(ctx, systemPrompt, q.prompt())
+	result.Answer, result.Complete, err = s.llm.Ask(ctx, q.messages())
 	return result, err
 }
 
@@ -172,6 +174,13 @@ func readQuestion(w http.ResponseWriter, r *http.Request) (q question, err error
 		return q, errLong
 	case utf8.RuneCountInString(q.Previous+q.Paragraph+q.Next) > maxContext:
 		return q, errTooLarge
+	}
+	var history int
+	for _, e := range q.History {
+		history += utf8.RuneCountInString(e.Question + e.Answer)
+	}
+	if history > maxHistory {
+		return q, errHistory
 	}
 	return q, nil
 }

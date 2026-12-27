@@ -40,6 +40,9 @@ The body of `/v1/ask` is JSON. Only `question` is required:
 | `paragraph` | What was being read | 40,000 characters among the three paragraphs |
 | `previous`, `next` | The paragraphs around it | The same |
 | `url` | Where it comes from. The model sees it without its parameters, and cannot open it | |
+| `history` | The questions and answers before this one, the oldest first: `[{"question": "…", "answer": "…"}]` | 20,000 characters in total |
+
+The server does not remember anything: the client sends the `history` that it wants the model to know.
 
 Errors are JSON with `error` and `message`. One question is answered at a time and another one can wait; more get a 429. After two minutes the answer is a 504. Closing the connection cancels the question.
 
